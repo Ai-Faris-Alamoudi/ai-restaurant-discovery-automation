@@ -1,0 +1,275 @@
+{
+  "name": "AI Restaurant Discovery Automation",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "restaurant-discovery",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "ef5bf7ae-1139-4163-b34c-4f617f0b11d9",
+      "name": "Receive Search Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [-1120, 0],
+      "webhookId": "9da3bb7c-8e60-4315-a893-78970b78d03c"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = ($json && $json.body) ? $json.body : $json;\nlet city = (b && b.city != null) ? String(b.city).trim() : '';\nlet rawReq = '';\nif (b && b.user_request != null) rawReq = String(b.user_request);\nelse if (b && b.request != null) rawReq = String(b.request);\nlet user_request = rawReq.trim();\ncity = city.replace(/[{}]/g, '');\nuser_request = user_request.replace(/[{}]/g, '');\nlet valid = true, error_message = '';\nif (!city) { valid = false; error_message = 'Please select a city.'; }\nelse if (!user_request) { valid = false; error_message = 'Please enter what type of food or restaurant you are looking for.'; }\nreturn [{ json: { city: city, user_request: user_request, valid: valid, error_message: error_message } }];"
+      },
+      "id": "6f4cfcc2-e329-4c2d-9c29-7f483f50bf21",
+      "name": "Validate & Normalize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-896, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 1 },
+          "combinator": "and",
+          "conditions": [
+            { "id": "cond-valid", "leftValue": "={{ $json.valid }}", "operator": { "type": "boolean", "operation": "true", "singleValue": true }, "rightValue": "" }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "aa5433b9-6486-4beb-a9d7-b6687826dc2b",
+      "name": "Is Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [-688, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": false, \"error\": $json.error_message } }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "5a1aabcb-f26f-42c3-a2ac-eadad63294f6",
+      "name": "Respond: Input Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [-464, -208]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a restaurant request understanding assistant for a restaurant discovery website. The user writes what food or restaurant they want. The text may be written in Arabic, English, Saudi Arabic dialect, or a mix of Arabic and English, and it may contain spelling mistakes, slang, or informal words. Carefully read the selected city and the user request below and analyze the meaning.\n\nSelected city: {{ $json.city }}\nUser request: {{ $json.user_request }}\n\nFirst decide whether the request is related to food, a dish, a cuisine, or a type of restaurant. If the text is only a greeting, a question about the weather, or anything that is not about food or restaurants, then it is not food related.\n\nRespond ONLY with a JSON object that uses exactly these keys:\n- is_food_related: true or false\n- food_type: a short English name of the food or cuisine the user wants (for example Beef Burger, Pizza, Mandi, Sushi), or an empty string when the request is not food related\n- search_query: a short English phrase to search Google for restaurants that serve that food, without any city name (for example beef burger restaurants), or an empty string when the request is not food related\n- excluded_items: a JSON array of short English words for foods the user clearly does NOT want (for example chicken), or an empty array when there is nothing to exclude\n\nDo not write any text, explanation, or notes outside of the JSON object.",
+        "batching": {}
+      },
+      "id": "f870575b-f71c-4cb6-90c9-6f977f777e61",
+      "name": "Understand Request",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [-464, 64],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "qwen3:4b",
+        "options": { "think": false, "temperature": 0.2, "keepAlive": "10m", "numCtx": 4096, "format": "json" }
+      },
+      "id": "c2be2441-e123-454d-a5ca-e61c8d04a8a5",
+      "name": "Ollama Model (Understand)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [-464, 288],
+      "credentials": {
+        "ollamaApi": { "name": "Ollama account" }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const validate = $('Validate & Normalize Input').first().json;\nconst city = validate.city;\nconst user_request = validate.user_request;\nlet raw = '';\nif ($json.text != null) raw = $json.text;\nelse if ($json.response != null) raw = $json.response;\nelse if ($json.output != null) raw = $json.output;\nelse raw = JSON.stringify($json);\nlet understand_ok = false, is_food_related = false, food_type = '', search_query = '', excluded_items = [];\ntry {\n  const mm = String(raw).match(/\\{[\\s\\S]*\\}/);\n  if (mm) {\n    const o = JSON.parse(mm[0]);\n    understand_ok = true;\n    is_food_related = (o.is_food_related === true) || (String(o.is_food_related).toLowerCase() === 'true');\n    food_type = o.food_type != null ? String(o.food_type).trim() : '';\n    search_query = o.search_query != null ? String(o.search_query).trim() : '';\n    excluded_items = Array.isArray(o.excluded_items) ? o.excluded_items.map(function(x){ return String(x); }) : [];\n  }\n} catch (e) { understand_ok = false; }\nlet base = search_query || (food_type ? food_type + ' restaurants' : 'restaurants');\nconst places_query = base + ' in ' + city;\nreturn [{ json: { city: city, user_request: user_request, understand_ok: understand_ok, is_food_related: is_food_related, food_type: food_type, search_query: search_query, excluded_items: excluded_items, places_query: places_query } }];"
+      },
+      "id": "618de226-e6b8-4380-91f4-559d79fdf53f",
+      "name": "Parse Understanding",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-240, 64]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 1 },
+                "combinator": "and",
+                "conditions": [
+                  { "id": "r-ai", "leftValue": "={{ $json.understand_ok }}", "operator": { "type": "boolean", "operation": "false", "singleValue": true }, "rightValue": "" }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "ai_error"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 1 },
+                "combinator": "and",
+                "conditions": [
+                  { "id": "r-food", "leftValue": "={{ $json.is_food_related }}", "operator": { "type": "boolean", "operation": "false", "singleValue": true }, "rightValue": "" }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "not_food"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": { "fallbackOutput": "extra", "renameFallbackOutput": "search" }
+      },
+      "id": "91610a08-40b6-4880-9f55-62fb4fd93a9a",
+      "name": "Route Understanding",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [-16, 64]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": false, \"error\": \"The request could not be understood at this time. Please try again.\" } }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "05cf8167-cd42-46e8-b751-fee0bcf1a6e0",
+      "name": "Respond: AI Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [208, -224]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": false, \"error\": \"Please enter a restaurant or food-related request.\" } }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "bc99a5f6-1f0b-45a2-8167-400553fa56d0",
+      "name": "Respond: Not Food Related",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [208, -80]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://places.googleapis.com/v1/places:searchText",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Goog-FieldMask", "value": "places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri,places.primaryType,places.primaryTypeDisplayName,places.types,places.formattedAddress" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"textQuery\": $json.places_query, \"includedType\": \"restaurant\", \"languageCode\": \"en\", \"regionCode\": \"SA\", \"maxResultCount\": 20 } }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "e93c8b70-8015-4439-a334-30ae0d6bc099",
+      "name": "Search Restaurants (Google Places)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [208, 80],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": { "name": "Google Places API Key" }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": false, \"error\": \"Restaurant data could not be retrieved at this time. Please try again later.\" } }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "e06df381-2cc2-4b70-9ca0-ff1f25195fad",
+      "name": "Respond: Data Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [432, -64]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract and PRESERVE original Google fields exactly, then remove exact\n// duplicates by Place ID. No ranking here (final ranking happens later).\nconst first = $input.first().json;\nconst places = (first && Array.isArray(first.places)) ? first.places : [];\nconst u = $('Parse Understanding').first().json;\nconst city = u.city;\nconst food_type = u.food_type;\nconst excluded = Array.isArray(u.excluded_items) ? u.excluded_items : [];\n\nconst seen = {};\nconst items = [];\nfor (let i = 0; i < places.length; i++) {\n  const p = places[i];\n  if (!p) continue;\n  const rating = (typeof p.rating === 'number') ? p.rating : null;\n  const reviewCount = Number(p.userRatingCount || 0); // raw Google value, unchanged\n  if (rating === null || !(reviewCount > 0)) continue; // need both to rank\n  const placeId = (p.id != null) ? String(p.id) : '';\n  // Exact duplicate = same place_id -> keep only the first occurrence.\n  // Same name with a DIFFERENT place_id is a different branch -> kept.\n  if (placeId) {\n    if (seen[placeId]) continue;\n    seen[placeId] = true;\n  }\n  const name = (p.displayName && p.displayName.text) ? p.displayName.text : 'Unknown';\n  const category = (p.primaryTypeDisplayName && p.primaryTypeDisplayName.text)\n    ? p.primaryTypeDisplayName.text\n    : (p.primaryType || '');\n  const types = Array.isArray(p.types) ? p.types : [];\n  const address = p.formattedAddress || '';\n  const url = p.googleMapsUri\n    ? p.googleMapsUri\n    : ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name + ' ' + city) + (placeId ? ('&query_place_id=' + encodeURIComponent(placeId)) : ''));\n  items.push({\n    result_id: 'r' + items.length,\n    place_id: placeId,\n    name: name,\n    rating: rating,\n    review_count: reviewCount,\n    google_maps_url: url,\n    category: category,\n    types: types,\n    address: address\n  });\n}\n\n// Compact, brace-free list for the AI: internal id + name + category only.\nconst ai_lines = items.map(function (r) {\n  const cat = r.category ? (' [' + r.category + ']') : '';\n  return (r.result_id + ' | ' + String(r.name) + cat).replace(/[{}]/g, '');\n}).join('\\n');\nconst excluded_list = excluded.length ? excluded.join(', ') : 'nothing specific';\n\nreturn [{ json: {\n  restaurants: items,\n  city: city,\n  food_type: food_type,\n  excluded_list: excluded_list,\n  ai_lines: ai_lines,\n  total_found: items.length\n} }];"
+      },
+      "id": "06fbbfac-b77a-4c3f-bd58-21dfecb63de3",
+      "name": "Preserve & Deduplicate Restaurants",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [432, 128]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are grading how well each restaurant matches what a user asked for on a restaurant discovery website.\n\nThe user is looking for this food type: {{ $json.food_type }}\nThe user does NOT want: {{ $json.excluded_list }}\n\nHere is a list of restaurants. Each line is: ID | Name [Category]\n{{ $json.ai_lines }}\n\nFor every restaurant, judge how related it is to the requested food type, using the name and the category. Use exactly one of these labels:\n- \"strong\": the name or category clearly matches the requested food (for a pizza request: a pizzeria or a pizza restaurant).\n- \"weak\": it could reasonably serve the requested food but is not focused on it (for a pizza request: a general Italian restaurant).\n- \"none\": it is clearly a different kind of food, or it is something the user excluded.\n\nReturn ONLY a JSON object with one key named grades. Its value is a JSON array of objects, each with exactly two keys:\n- id: the restaurant ID exactly as shown\n- label: one of strong, weak, or none\n\nInclude every restaurant ID exactly once. Do not write any text outside of the JSON object.",
+        "batching": {}
+      },
+      "id": "7061de38-ed2e-4b74-a296-432e2bd9ad58",
+      "name": "Check Result Relevance",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [640, 128],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "qwen3:4b",
+        "options": { "think": false, "temperature": 0.1, "keepAlive": "10m", "numCtx": 4096, "format": "json" }
+      },
+      "id": "4a7c9270-89ae-489a-aa74-62ffc3d90e72",
+      "name": "Ollama Model (Relevance)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [640, 352],
+      "credentials": {
+        "ollamaApi": { "name": "Ollama account" }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge AI relevance grades back onto the ORIGINAL Google data by internal id,\n// then rank deterministically in code. Relevance is Google-metadata-first: a\n// restaurant whose Google category/name actually matches the requested food is\n// authoritative (strong); the AI can only demote or remove NON-matches. The AI\n// never sets the order and never touches factual fields.\nconst ranked = $('Preserve & Deduplicate Restaurants').first().json;\nlet items = Array.isArray(ranked.restaurants) ? ranked.restaurants.slice() : [];\nconst foodType = (ranked.food_type || '').toString().toLowerCase();\n\n// Keywords derived from the requested food type, plus a 4-letter stem so that\n// e.g. \"pizza\" also matches \"pizzeria\"/\"pizzas\" and \"burger\" matches \"hamburger\".\nconst stop = { and:1, the:1, for:1, with:1, restaurant:1, restaurants:1, food:1, good:1, best:1, place:1, places:1 };\nconst baseWords = foodType.split(/[^a-z]+/).filter(function (w) { return w.length >= 3 && !stop[w]; });\nlet keywords = [];\nbaseWords.forEach(function (w) {\n  keywords.push(w);\n  if (w.length >= 5) keywords.push(w.slice(0, 4));\n});\nkeywords = keywords.filter(function (w, i) { return keywords.indexOf(w) === i; });\n\n// Read AI grades. The Basic LLM Chain (format:json) usually outputs the parsed\n// object directly ($json.grades); fall back to text parsing just in case.\nlet gradesArr = null;\nif (Array.isArray($json.grades)) gradesArr = $json.grades;\nelse {\n  let raw = '';\n  if ($json.text != null) raw = $json.text;\n  else if ($json.response != null) raw = $json.response;\n  else if ($json.output != null) raw = $json.output;\n  try {\n    if (raw) {\n      const mm = String(raw).match(/\\{[\\s\\S]*\\}/);\n      if (mm) { const o = JSON.parse(mm[0]); if (Array.isArray(o.grades)) gradesArr = o.grades; }\n    }\n  } catch (e) { gradesArr = null; }\n}\nconst llmScore = {};\nif (gradesArr) {\n  gradesArr.forEach(function (g) {\n    if (!g) return;\n    const id = g.id != null ? String(g.id).trim() : '';\n    const label = (g.label != null ? String(g.label) : '').toLowerCase().trim();\n    let s = null;\n    if (label === 'strong' || label === 'match') s = 1.0;\n    else if (label === 'weak' || label === 'maybe') s = 0.45;\n    else if (label === 'none' || label === 'no' || label === 'unrelated') s = 0.0;\n    if (id && s !== null) llmScore[id] = s;\n  });\n}\n\n// Hybrid relevance score per restaurant.\nitems.forEach(function (r) {\n  const hay = (String(r.name || '') + ' ' + String(r.category || '') + ' ' + (Array.isArray(r.types) ? r.types.join(' ') : '')).toLowerCase();\n  const categoryMatch = keywords.length ? keywords.some(function (k) { return hay.indexOf(k) !== -1; }) : false;\n  let rel;\n  if (categoryMatch) rel = 1.0;                       // Google says it matches -> authoritative\n  else if (llmScore[r.result_id] === 0.0) rel = 0.0;  // AI clearly says unrelated -> remove\n  else rel = 0.45;                                     // not a metadata match -> weak at best\n  r.relevance_score = rel;\n});\n\n// Safety net: never remove everything.\nconst anyPositive = items.some(function (r) { return r.relevance_score > 0; });\nif (!anyPositive) items.forEach(function (r) { r.relevance_score = 0.45; });\n\n// Deterministic ranking formula:\n//   final_score = rating * log10(review_count + 1) * relevance_score\nitems.forEach(function (r) { r.final_score = r.rating * Math.log10(r.review_count + 1) * r.relevance_score; });\n\nconst ordered = items\n  .filter(function (r) { return r.relevance_score > 0; })\n  .sort(function (a, b) {\n    if (b.final_score !== a.final_score) return b.final_score - a.final_score;\n    if (b.review_count !== a.review_count) return b.review_count - a.review_count;\n    return b.rating - a.rating;\n  });\n\nconst restaurants = ordered.map(function (r, i) {\n  return { rank: i + 1, name: r.name, rating: r.rating, review_count: r.review_count, google_maps_url: r.google_maps_url };\n});\n\nlet response;\nif (!restaurants.length) {\n  response = { success: false, error: 'No matching restaurants were found for your request.' };\n} else {\n  response = {\n    success: true,\n    city: ranked.city,\n    food_type: ranked.food_type,\n    introduction: 'Based on your request, here are the top-rated matching restaurants based on their rating and number of reviews.',\n    total_results: restaurants.length,\n    restaurants: restaurants\n  };\n}\nreturn [{ json: response }];"
+      },
+      "id": "ae284712-468a-4b46-bee2-891cec3d52c2",
+      "name": "Format Final Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [864, 128]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "c098f9a5-c328-45d6-b8b2-bc4c77cca3a4",
+      "name": "Respond: Results",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [1088, 128]
+    }
+  ],
+  "connections": {
+    "Receive Search Request": { "main": [[{ "node": "Validate & Normalize Input", "type": "main", "index": 0 }]] },
+    "Validate & Normalize Input": { "main": [[{ "node": "Is Input Valid?", "type": "main", "index": 0 }]] },
+    "Is Input Valid?": { "main": [[{ "node": "Understand Request", "type": "main", "index": 0 }], [{ "node": "Respond: Input Error", "type": "main", "index": 0 }]] },
+    "Understand Request": { "main": [[{ "node": "Parse Understanding", "type": "main", "index": 0 }], [{ "node": "Respond: AI Error", "type": "main", "index": 0 }]] },
+    "Parse Understanding": { "main": [[{ "node": "Route Understanding", "type": "main", "index": 0 }]] },
+    "Route Understanding": { "main": [[{ "node": "Respond: AI Error", "type": "main", "index": 0 }], [{ "node": "Respond: Not Food Related", "type": "main", "index": 0 }], [{ "node": "Search Restaurants (Google Places)", "type": "main", "index": 0 }]] },
+    "Search Restaurants (Google Places)": { "main": [[{ "node": "Preserve & Deduplicate Restaurants", "type": "main", "index": 0 }], [{ "node": "Respond: Data Error", "type": "main", "index": 0 }]] },
+    "Preserve & Deduplicate Restaurants": { "main": [[{ "node": "Check Result Relevance", "type": "main", "index": 0 }]] },
+    "Check Result Relevance": { "main": [[{ "node": "Format Final Response", "type": "main", "index": 0 }], [{ "node": "Format Final Response", "type": "main", "index": 0 }]] },
+    "Format Final Response": { "main": [[{ "node": "Respond: Results", "type": "main", "index": 0 }]] },
+    "Ollama Model (Understand)": { "ai_languageModel": [[{ "node": "Understand Request", "type": "ai_languageModel", "index": 0 }]] },
+    "Ollama Model (Relevance)": { "ai_languageModel": [[{ "node": "Check Result Relevance", "type": "ai_languageModel", "index": 0 }]] }
+  }
+}

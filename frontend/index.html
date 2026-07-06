@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Restaurant Discovery</title>
+  <meta name="description" content="Quickly discover the best restaurants in a city based on the food you want." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div class="hero-badge">AI&nbsp;Powered</div>
+      <h1 class="title">AI Restaurant Discovery</h1>
+      <p class="subtitle">
+        Tell us the city and what you feel like eating. We understand your request,
+        find matching restaurants, and rank them by rating and number of reviews —
+        so you can pick where to eat in seconds.
+      </p>
+    </header>
+
+    <main>
+      <!-- Search form -->
+      <section class="card search-card" aria-label="Search">
+        <form id="search-form" novalidate>
+          <div class="field">
+            <label for="city">Select City</label>
+            <select id="city" name="city" required>
+              <option value="" disabled selected>Select City</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="request">What are you looking for?</label>
+            <textarea
+              id="request"
+              name="request"
+              rows="2"
+              placeholder="Example: Best restaurants serving beef burgers"
+              required
+              dir="auto"></textarea>
+            <p class="hint">You can write your request in Arabic or English.</p>
+          </div>
+
+          <button type="submit" id="search-btn" class="btn-primary">
+            <span class="btn-label">Search Restaurants</span>
+            <span class="btn-spinner" aria-hidden="true"></span>
+          </button>
+        </form>
+      </section>
+
+      <!-- Loading state -->
+      <section id="loading" class="state-block" hidden>
+        <div class="loader" aria-hidden="true"></div>
+        <p id="loading-text">Understanding your request and finding the best matches...</p>
+      </section>
+
+      <!-- Error state -->
+      <section id="error" class="state-block error-block" hidden>
+        <div class="error-icon" aria-hidden="true">!</div>
+        <p id="error-text"></p>
+      </section>
+
+      <!-- Results -->
+      <section id="results" aria-live="polite" hidden>
+        <p id="results-intro" class="results-intro"></p>
+        <ol id="results-list" class="results-list"></ol>
+        <button id="show-more" class="btn-secondary" hidden>Show More Results</button>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Results are provided by Google Places. Ratings and reviews are shown as returned — the final choice is yours.</span>
+    </footer>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
